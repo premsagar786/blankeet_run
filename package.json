@@ -1,0 +1,32 @@
+{
+  "name": "blanket-run",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Winter donation coordination with atomic stock reservations",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "db:start": "node scripts/dynamodb-local.js start",
+    "db:start:bg": "node scripts/dynamodb-local.js start --detached",
+    "db:stop": "node scripts/dynamodb-local.js stop",
+    "db:create": "node scripts/create-tables.js",
+    "seed": "node scripts/seed.js",
+    "reset": "node scripts/reset.js",
+    "dev:api": "node src/local.js",
+    "dev:web": "npm --prefix web run dev",
+    "build:web": "npm --prefix web run build",
+    "test": "node --test --test-concurrency=1 \"test/*.test.js\"",
+    "verify:concurrency": "node scripts/verify-concurrency.js",
+    "setup": "npm run db:start:bg && npm run db:create && npm run seed"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.700.0",
+    "@aws-sdk/lib-dynamodb": "^3.700.0"
+  },
+  "devDependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.2"
+  }
+}

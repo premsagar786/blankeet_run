@@ -1,0 +1,386 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Blanket Run — winter donation stock, shelter requests, and volunteer deliveries.
+  Every Blanket Finds a Home.
+
+Parameters:
+  TablePrefix:
+    Type: String
+    Default: BlanketRun
+    Description: Prefix for every DynamoDB table. The local dev/test scripts use the same prefix.
+  AuthSecret:
+    Type: String
+    NoEcho: true
+    MinLength: 32
+    Description: Secret used to sign API session tokens (at least 32 characters).
+  AllowedOrigin:
+    Type: String
+    Default: '*'
+    Description: Origin allowed to call the API from a browser (set to your web app URL in production).
+  ClaimTtlMinutes:
+    Type: Number
+    Default: 60
+    MinValue: 5
+    MaxValue: 1440
+    Description: How long a volunteer claim holds reserved stock.
+  StageName:
+    Type: String
+    Default: dev
+
+Globals:
+  Function:
+    Runtime: nodejs20.x
+    Timeout: 20
+    MemorySize: 512
+    Environment:
+      Variables:
+        TABLE_PREFIX: !Ref TablePrefix
+        AUTH_SECRET: !Ref AuthSecret
+        ALLOWED_ORIGIN: !Ref AllowedOrigin
+        CLAIM_TTL_MINUTES: !Ref ClaimTtlMinutes
+        NODE_OPTIONS: --enable-source-maps
+
+Resources:
+  # ---------------------------------------------------------------------------
+  # API
+  # ---------------------------------------------------------------------------
+  Api:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: !Ref StageName
+      Cors:
+        AllowOrigin: !Sub "'${AllowedOrigin}'"
+        AllowHeaders: "'authorization,content-type,idempotency-key'"
+        AllowMethods: "'GET,POST,PATCH,OPTIONS'"
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Handler: src/handlers/router.handler
+      Description: Routes every API Gateway request to the matching handler.
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+                - dynamodb:DeleteItem
+                - dynamodb:Query
+                - dynamodb:Scan
+                - dynamodb:ConditionCheckItem
+              Resource:
+                - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${TablePrefix}-*'
+                - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${TablePrefix}-*/index/*'
+      Events:
+        Proxy:
+          Type: Api
+          Properties:
+            RestApiId: !Ref Api
+            Path: /{proxy+}
+            Method: ANY
+        Root:
+          Type: Api
+          Properties:
+            RestApiId: !Ref Api
+            Path: /
+            Method: ANY
+
+  ExpiryFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Handler: src/handlers/claims.expire
+      Description: Releases CLAIMED reservations whose TTL elapsed.
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:UpdateItem
+                - dynamodb:PutItem
+                - dynamodb:Query
+                - dynamodb:Scan
+              Resource:
+                - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${TablePrefix}-*'
+                - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${TablePrefix}-*/index/*'
+      Events:
+        EveryFiveMinutes:
+          Type: Schedule
+          Properties:
+            Schedule: rate(5 minutes)
+            Description: Release expired claims so stranded stock returns to available.
+
+  # ---------------------------------------------------------------------------
+  # Tables (single string partition key each; GSIs mirror scripts/create-tables.js)
+  # ---------------------------------------------------------------------------
+  UsersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${TablePrefix}-Users'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: userId
+          AttributeType: S
+        - AttributeName: email
+          AttributeType: S
+      KeySchema:
+        - AttributeName: userId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: email-index
+          KeySchema:
+            - AttributeName: email
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+
+  CollectionPointsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${TablePrefix}-CollectionPoints'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pointId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pointId
+          KeyType: HASH
+
+  SheltersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${TablePrefix}-Shelters'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: shelterId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: shelterId
+          KeyType: HASH
+
+  InventoryTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${TablePrefix}-Inventory'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: bundleId
+          AttributeType: S
+        - AttributeName: pointId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: bundleId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: pointId-index
+          KeySchema:
+            - AttributeName: pointId
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+
+  RequestsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${TablePrefix}-Requests'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: requestId
+          AttributeType: S
+        - AttributeName: shelterId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: requestId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: shelterId-index
+          KeySchema:
+            - AttributeName: shelterId
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+
+  ClaimsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${TablePrefix}-Claims'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: claimId
+          AttributeType: S
+        - AttributeName: volunteerId
+          AttributeType: S
+        - AttributeName: shelterId
+          AttributeType: S
+        - AttributeName: pointId
+          AttributeType: S
+        - AttributeName: requestId
+          AttributeType: S
+        - AttributeName: status
+          AttributeType: S
+        - AttributeName: expiresAt
+          AttributeType: S
+        - AttributeName: idempotencyKey
+          AttributeType: S
+      KeySchema:
+        - AttributeName: claimId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: volunteerId-index
+          KeySchema:
+            - AttributeName: volunteerId
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+        - IndexName: shelterId-index
+          KeySchema:
+            - AttributeName: shelterId
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+        - IndexName: pointId-index
+          KeySchema:
+            - AttributeName: pointId
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+        - IndexName: requestId-index
+          KeySchema:
+            - AttributeName: requestId
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+        - IndexName: status-expiresAt-index
+          KeySchema:
+            - AttributeName: status
+              KeyType: HASH
+            - AttributeName: expiresAt
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: idempotencyKey-index
+          KeySchema:
+            - AttributeName: idempotencyKey
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+
+  DeliveriesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${TablePrefix}-Deliveries'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: deliveryId
+          AttributeType: S
+        - AttributeName: volunteerId
+          AttributeType: S
+        - AttributeName: shelterId
+          AttributeType: S
+        - AttributeName: pointId
+          AttributeType: S
+        - AttributeName: requestId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: deliveryId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: volunteerId-index
+          KeySchema:
+            - AttributeName: volunteerId
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+        - IndexName: shelterId-index
+          KeySchema:
+            - AttributeName: shelterId
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+        - IndexName: pointId-index
+          KeySchema:
+            - AttributeName: pointId
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+        - IndexName: requestId-index
+          KeySchema:
+            - AttributeName: requestId
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+
+  DonationsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${TablePrefix}-Donations'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: donationId
+          AttributeType: S
+        - AttributeName: status
+          AttributeType: S
+        - AttributeName: createdAt
+          AttributeType: S
+        - AttributeName: pointId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: donationId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: status-createdAt-index
+          KeySchema:
+            - AttributeName: status
+              KeyType: HASH
+            - AttributeName: createdAt
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: pointId-index
+          KeySchema:
+            - AttributeName: pointId
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+
+  AuditLogsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${TablePrefix}-AuditLogs'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: logId
+          AttributeType: S
+        - AttributeName: entityId
+          AttributeType: S
+        - AttributeName: timestamp
+          AttributeType: S
+      KeySchema:
+        - AttributeName: logId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: entityId-index
+          KeySchema:
+            - AttributeName: entityId
+              KeyType: HASH
+            - AttributeName: timestamp
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
+Outputs:
+  ApiUrl:
+    Description: API base URL
+    Value: !Sub 'https://${Api}.execute-api.${AWS::Region}.amazonaws.com/${StageName}'
+  ApiFunctionName:
+    Description: Routed API Lambda
+    Value: !Ref ApiFunction
+  ExpiryFunctionName:
+    Description: TTL expiry Lambda
+    Value: !Ref ExpiryFunction
+  Tables:
+    Description: Table name prefix
+    Value: !Ref TablePrefix

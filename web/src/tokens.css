@@ -1,0 +1,23 @@
+:root {
+  color-scheme: light;
+  --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px; --space-4xl: 144px;
+  --text-xs: 0.75rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.2rem; --text-xl: 1.44rem; --text-2xl: 1.728rem; --text-3xl: 2.074rem;
+  --text-display-s: 1.44rem; --text-display: 1.728rem; --text-section: 1.2rem; --text-title: 1rem; --text-lead: 1rem;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1); --ease-in: cubic-bezier(0.64, 0, 0.78, 0); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms; --dur-short: 180ms; --dur-long: 280ms;
+  --color-error: #b42318; --color-success: #1b7a4b;
+  --container: 1280px; --gutter: 48px; --gap-columns: 24px; --section-gap-s: 64px; --section-gap: 88px; --section-gap-l: 112px;
+  --z-base: 1; --z-raised: 10; --z-dropdown: 100; --z-sticky: 200; --z-sticky-nav: 300; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
+  /* warm Indian winter palette: ivory paper, deep ink, burnt saffron, marigold, and temple teal */
+  --color-paper: #fbf7f1; --color-paper-2: #ffffff; --color-paper-3: #f3ebe0;
+  --color-ink: #231a17; --color-ink-2: #3a2f2a; --color-muted: #6b5c54; --color-muted-2: #8a7a70;
+  --color-rule: #e6dccf; --color-rule-2: #efe7dc;
+  --color-accent: #c2410c; --color-accent-ink: #ffffff; --color-accent-2: #0f5f59; --color-focus: #c2410c;
+  --color-gold: #c9972f;
+  --font-display: "Switzer", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; --font-body: var(--font-display);
+  --font-outlier: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --radius-card: 18px; --radius-control: 10px; --radius-pill: 999px; --rule-hair: 1px;
+  --shadow-card: 0 1px 2px rgba(76, 45, 20, 0.04), 0 14px 34px -18px rgba(76, 45, 20, 0.22);
+  --shadow-hard-sm: 0 1px 2px rgba(76, 45, 20, 0.08);
+  --tracking-display: -0.035em; --display-weight: 500;
+}

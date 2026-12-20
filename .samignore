@@ -1,0 +1,10 @@
+# Keep SAM build artifacts small and free of local-only data.
+web/
+.dynamodb/
+test/
+scripts/
+.aws-sam/
+node_modules/.cache/
+*.log
+.test-output.txt
+.demo-proof.txt
